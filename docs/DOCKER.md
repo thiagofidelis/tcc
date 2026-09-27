@@ -100,3 +100,14 @@ quantidade padrão:
 ```bash
 -e ACCOUNT_COUNT=10000
 ```
+
+## Estudo de capacidade
+
+A suíte formal com carga de chegada constante, massas de 1 e 5 milhões de
+transações, perfis de recursos comparáveis e cinco repetições está documentada
+em [`tests/README.md`](../tests/README.md).
+
+```bash
+./tests/run-capacity-study.sh discovery
+./tests/run-capacity-study.sh formal
+```

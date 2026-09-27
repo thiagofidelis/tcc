@@ -1,0 +1,8 @@
+services:
+  postgres-relational:
+    cpus: 4.5
+    mem_limit: 3584m
+
+  api-relational:
+    cpus: 1.0
+    mem_limit: 512m

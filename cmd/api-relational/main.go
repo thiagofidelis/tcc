@@ -89,6 +89,7 @@ func run() error {
 	mux.HandleFunc("POST /transactions", handler.createTransaction)
 	mux.HandleFunc("GET /accounts/{id}/statement", handler.getAccountStatement)
 	mux.HandleFunc("GET /health", relationalHealthHandler(db))
+	mux.HandleFunc("GET /debug/dbstats", databaseStatsHandler(db))
 	mux.Handle("/debug/pprof/", http.DefaultServeMux)
 
 	server := &http.Server{
@@ -142,6 +143,12 @@ func relationalHealthHandler(db *sql.DB) http.HandlerFunc {
 		}
 
 		writeJSON(response, http.StatusOK, map[string]string{"status": "ok"})
+	}
+}
+
+func databaseStatsHandler(db *sql.DB) http.HandlerFunc {
+	return func(response http.ResponseWriter, _ *http.Request) {
+		writeJSON(response, http.StatusOK, database.NewPoolStats(db))
 	}
 }
 

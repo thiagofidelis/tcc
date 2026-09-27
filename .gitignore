@@ -3,4 +3,8 @@ bin/
 coverage.out
 tests/results/
 tests/results-old/
+tests/results-capacity/
+tests/profiles/
+__pycache__/
+*.py[cod]
 *.orig

@@ -13,6 +13,10 @@ CREATE TABLE transactions (
 -- Índice B-Tree para buscas na base relacional (Cenário A)
 CREATE INDEX idx_transactions_account ON transactions(account_id);
 
+-- Otimiza a busca das 100 transações mais recentes de uma conta.
+CREATE INDEX idx_transactions_account_created_at
+    ON transactions(account_id, created_at DESC);
+
 -- 2. Tabela de Eventos (Outbox Pattern para Cenário B)
 CREATE TABLE outbox_events (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

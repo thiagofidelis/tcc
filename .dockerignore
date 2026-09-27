@@ -10,3 +10,6 @@ docs
 *.md
 bin
 coverage.out
+tests/results
+tests/results-old
+tests/results-capacity

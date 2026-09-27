@@ -14,6 +14,8 @@ import (
 
 const accountStatementsCollection = "account_statements"
 
+const recentTransactionsLimit = 100
+
 // MongoReadRepository maintains the account statement read model.
 type MongoReadRepository struct {
 	collection *mongo.Collection
@@ -33,22 +35,7 @@ func (r *MongoReadRepository) UpdateAccountStatement(ctx context.Context, transa
 		return err
 	}
 
-	filter := bson.M{
-		"_id":                    transaction.AccountID,
-		"account_id":             transaction.AccountID,
-		"recent_transactions.id": bson.M{"$ne": transaction.ID},
-	}
-	update := bson.M{
-		"$setOnInsert": bson.M{
-			"account_id": transaction.AccountID,
-		},
-		"$inc": bson.M{
-			"current_balance": balanceDelta,
-		},
-		"$push": bson.M{
-			"recent_transactions": transaction,
-		},
-	}
+	filter, update := buildAccountStatementUpdate(transaction, balanceDelta)
 	updateOptions := options.Update().SetUpsert(true)
 
 	for attempt := 0; attempt < 2; attempt++ {
@@ -77,9 +64,9 @@ func (r *MongoReadRepository) UpdateAccountStatement(ctx context.Context, transa
 
 func (r *MongoReadRepository) transactionAlreadyProcessed(ctx context.Context, accountID, transactionID string) (bool, error) {
 	filter := bson.M{
-		"_id":                    accountID,
-		"account_id":             accountID,
-		"recent_transactions.id": transactionID,
+		"_id":                       accountID,
+		"account_id":                accountID,
+		"processed_transaction_ids": transactionID,
 	}
 	projection := options.FindOne().SetProjection(bson.M{"_id": 1})
 
@@ -92,6 +79,31 @@ func (r *MongoReadRepository) transactionAlreadyProcessed(ctx context.Context, a
 	}
 
 	return false, fmt.Errorf("check whether transaction was already processed: %w", err)
+}
+
+func buildAccountStatementUpdate(transaction domain.Transaction, balanceDelta int64) (bson.M, bson.M) {
+	filter := bson.M{
+		"_id":                       transaction.AccountID,
+		"account_id":                transaction.AccountID,
+		"processed_transaction_ids": bson.M{"$ne": transaction.ID},
+	}
+	update := bson.M{
+		"$setOnInsert": bson.M{"account_id": transaction.AccountID},
+		"$inc": bson.M{
+			"current_balance":   balanceDelta,
+			"transaction_count": int64(1),
+		},
+		"$addToSet": bson.M{"processed_transaction_ids": transaction.ID},
+		"$push": bson.M{
+			"recent_transactions": bson.M{
+				"$each":  bson.A{transaction},
+				"$sort":  bson.M{"created_at": -1},
+				"$slice": recentTransactionsLimit,
+			},
+		},
+	}
+
+	return filter, update
 }
 
 func transactionBalanceDelta(transaction domain.Transaction) (int64, error) {

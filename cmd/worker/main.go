@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	_ "net/http/pprof"
 	"os"
 	"os/signal"
 	"strconv"
@@ -98,6 +99,7 @@ func run() error {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", healthHandler(mongoDB.Client(), rabbitConn, rabbitChannel))
+	mux.Handle("/debug/pprof/", http.DefaultServeMux)
 	healthServer := &http.Server{
 		Addr:              environmentOrDefault("HEALTH_ADDR", workerDefaultHealthAddress),
 		Handler:           mux,

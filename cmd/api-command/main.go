@@ -101,6 +101,7 @@ func run() error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /transactions", createTransactionHandler(transactionRepository))
 	mux.HandleFunc("GET /health", commandHealthHandler(db, rabbitConn, rabbitChannel))
+	mux.HandleFunc("GET /debug/dbstats", databaseStatsHandler(db))
 	mux.Handle("/debug/pprof/", http.DefaultServeMux)
 
 	server := &http.Server{
@@ -166,6 +167,12 @@ func commandHealthHandler(
 		}
 
 		writeJSON(response, http.StatusOK, map[string]string{"status": "ok"})
+	}
+}
+
+func databaseStatsHandler(db *sql.DB) http.HandlerFunc {
+	return func(response http.ResponseWriter, _ *http.Request) {
+		writeJSON(response, http.StatusOK, database.NewPoolStats(db))
 	}
 }
 
