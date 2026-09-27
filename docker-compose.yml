@@ -1,0 +1,190 @@
+name: tcc
+
+x-go-service: &go-service
+  init: true
+  cpus: 1.0
+  mem_limit: 512m
+  stop_grace_period: 20s
+  healthcheck:
+    test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/health"]
+    interval: 10s
+    timeout: 3s
+    retries: 6
+    start_period: 10s
+
+x-postgres-healthcheck: &postgres-healthcheck
+  test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+  interval: 5s
+  timeout: 3s
+  retries: 12
+  start_period: 10s
+
+services:
+  postgres-relational:
+    profiles: ["relational"]
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
+      POSTGRES_DB: ${POSTGRES_DB:-tcc_db}
+    ports:
+      - "127.0.0.1:${RELATIONAL_POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_relational_data:/var/lib/postgresql/data
+      - ./docs/sql:/docker-entrypoint-initdb.d:ro
+    cpus: 1.0
+    mem_limit: 1g
+    stop_grace_period: 20s
+    healthcheck: *postgres-healthcheck
+
+  api-relational:
+    <<: *go-service
+    profiles: ["relational"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: api-relational
+    environment:
+      POSTGRES_DSN: "postgres://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-password}@postgres-relational:5432/${POSTGRES_DB:-tcc_db}?sslmode=disable"
+      HTTP_ADDR: ":8080"
+    ports:
+      - "0.0.0.0:${API_RELATIONAL_PORT:-8081}:8080"
+    depends_on:
+      postgres-relational:
+        condition: service_healthy
+
+  postgres-command:
+    profiles: ["polyglot"]
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
+      POSTGRES_DB: ${POSTGRES_DB:-tcc_db}
+    ports:
+      - "127.0.0.1:${POLYGLOT_POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres_command_data:/var/lib/postgresql/data
+      - ./docs/sql:/docker-entrypoint-initdb.d:ro
+    cpus: 1.0
+    mem_limit: 1g
+    stop_grace_period: 20s
+    healthcheck: *postgres-healthcheck
+
+  mongodb:
+    profiles: ["polyglot"]
+    image: mongo:7.0
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-admin}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-password}
+      MONGO_INITDB_DATABASE: ${MONGO_DATABASE:-tcc}
+    ports:
+      - "127.0.0.1:${MONGO_PORT:-27017}:27017"
+    volumes:
+      - mongodb_data:/data/db
+      - ./docs/mongo:/docker-entrypoint-initdb.d:ro
+    cpus: 1.0
+    mem_limit: 1g
+    stop_grace_period: 20s
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          mongosh --quiet
+          --username "$${MONGO_INITDB_ROOT_USERNAME}"
+          --password "$${MONGO_INITDB_ROOT_PASSWORD}"
+          --authenticationDatabase admin
+          --eval "quit(db.adminCommand({ ping: 1 }).ok ? 0 : 1)"
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  rabbitmq:
+    profiles: ["polyglot"]
+    image: rabbitmq:3-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-admin}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-password}
+    ports:
+      - "127.0.0.1:${RABBITMQ_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    cpus: 0.5
+    mem_limit: 512m
+    stop_grace_period: 20s
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  api-command:
+    <<: *go-service
+    profiles: ["polyglot"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: api-command
+    environment:
+      POSTGRES_DSN: "postgres://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-password}@postgres-command:5432/${POSTGRES_DB:-tcc_db}?sslmode=disable"
+      RABBITMQ_URL: "amqp://${RABBITMQ_USER:-admin}:${RABBITMQ_PASSWORD:-password}@rabbitmq:5672/"
+      RABBITMQ_QUEUE: ${RABBITMQ_QUEUE:-transactions}
+      HTTP_ADDR: ":8080"
+    ports:
+      - "0.0.0.0:${API_COMMAND_PORT:-8082}:8080"
+    depends_on:
+      postgres-command:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  api-query:
+    <<: *go-service
+    profiles: ["polyglot"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: api-query
+    environment:
+      MONGO_URI: "mongodb://${MONGO_USER:-admin}:${MONGO_PASSWORD:-password}@mongodb:27017/?authSource=admin"
+      MONGO_DATABASE: ${MONGO_DATABASE:-tcc}
+      HTTP_ADDR: ":8080"
+    ports:
+      - "0.0.0.0:${API_QUERY_PORT:-8083}:8080"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+  worker:
+    <<: *go-service
+    profiles: ["polyglot"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE: worker
+    environment:
+      RABBITMQ_URL: "amqp://${RABBITMQ_USER:-admin}:${RABBITMQ_PASSWORD:-password}@rabbitmq:5672/"
+      RABBITMQ_QUEUE: ${RABBITMQ_QUEUE:-transactions}
+      MONGO_URI: "mongodb://${MONGO_USER:-admin}:${MONGO_PASSWORD:-password}@mongodb:27017/?authSource=admin"
+      MONGO_DATABASE: ${MONGO_DATABASE:-tcc}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-50}
+      HEALTH_ADDR: ":8080"
+    ports:
+      - "0.0.0.0:${WORKER_HEALTH_PORT:-8084}:8080"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+volumes:
+  postgres_relational_data:
+  postgres_command_data:
+  mongodb_data:
+  rabbitmq_data:
