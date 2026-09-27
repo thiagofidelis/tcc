@@ -9,6 +9,7 @@ const ACCOUNT_COUNT = parsePositiveInteger('ACCOUNT_COUNT', 10000);
 const TOTAL_RATE = parsePositiveInteger('TOTAL_RATE', 250);
 const WARMUP_DURATION = __ENV.WARMUP_DURATION || '30s';
 const TEST_DURATION = __ENV.TEST_DURATION || '2m';
+const TEST_DURATION_SECONDS = parseDurationSeconds(TEST_DURATION);
 const PROJECTION_TIMEOUT_MS = parsePositiveInteger('PROJECTION_TIMEOUT_MS', 5000);
 const READ_RATE = Math.floor(TOTAL_RATE * 0.8);
 const WRITE_RATE = TOTAL_RATE - READ_RATE;
@@ -70,10 +71,10 @@ export const options = {
     'http_req_duration{phase:measure,endpoint:write}': ['p(95)<500'],
     'http_req_failed{phase:measure,endpoint:read}': ['rate<0.01'],
     'http_req_failed{phase:measure,endpoint:write}': ['rate<0.01'],
-    'http_reqs{phase:measure,endpoint:read}': ['count>0'],
-    'http_reqs{phase:measure,endpoint:write}': ['count>0'],
-    'dropped_iterations{phase:measure,endpoint:read}': ['count==0'],
-    'dropped_iterations{phase:measure,endpoint:write}': ['count==0'],
+    'http_reqs{phase:measure,endpoint:read}': [`count>=${READ_RATE * TEST_DURATION_SECONDS}`],
+    'http_reqs{phase:measure,endpoint:write}': [`count>=${WRITE_RATE * TEST_DURATION_SECONDS}`],
+    'dropped_iterations{scenario:measured_read}': ['count==0'],
+    'dropped_iterations{scenario:measured_write}': ['count==0'],
     projection_lag_ms: ['p(95)<5000'],
     checks: ['rate>0.99'],
   },
@@ -86,6 +87,26 @@ function parsePositiveInteger(name, fallback) {
     throw new Error(`${name} must be a positive integer`);
   }
   return parsed;
+}
+
+function parseDurationSeconds(value) {
+  const unitSeconds = { ms: 0.001, s: 1, m: 60, h: 3600 };
+  const pattern = /([0-9]+(?:\.[0-9]+)?)(ms|h|m|s)/g;
+  let total = 0;
+  let consumed = 0;
+  let match;
+
+  while ((match = pattern.exec(value)) !== null) {
+    if (match.index !== consumed) {
+      throw new Error(`unsupported TEST_DURATION: ${value}`);
+    }
+    total += Number.parseFloat(match[1]) * unitSeconds[match[2]];
+    consumed = pattern.lastIndex;
+  }
+  if (consumed !== value.length || total <= 0) {
+    throw new Error(`unsupported TEST_DURATION: ${value}`);
+  }
+  return total;
 }
 
 function randomAccount() {

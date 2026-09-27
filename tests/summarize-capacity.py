@@ -89,12 +89,20 @@ def read_run(campaign_dir, level_dir):
     write_duration = find_metric(metrics, "http_req_duration", measure_write)
     read_failures = find_metric(metrics, "http_req_failed", measure_read)
     write_failures = find_metric(metrics, "http_req_failed", measure_write)
-    read_dropped = find_metric(metrics, "dropped_iterations", measure_read)
-    write_dropped = find_metric(metrics, "dropped_iterations", measure_write)
+    read_dropped = find_metric(
+        metrics, "dropped_iterations", {"scenario": "measured_read"}
+    )
+    write_dropped = find_metric(
+        metrics, "dropped_iterations", {"scenario": "measured_write"}
+    )
     projection = find_metric(metrics, "projection_lag_ms", {})
     measured_seconds = duration_seconds(environment["TEST_DURATION"])
     read_count = int(metric_number(read_requests, "count"))
     write_count = int(metric_number(write_requests, "count"))
+    read_rate = math.floor(int(load_level) * 0.8)
+    write_rate = int(load_level) - read_rate
+    expected_read_count = math.floor(read_rate * measured_seconds)
+    expected_write_count = math.floor(write_rate * measured_seconds)
 
     exit_code_path = level_dir / "exit-code"
     exit_code = int(exit_code_path.read_text(encoding="utf-8").strip()) if exit_code_path.exists() else -1
@@ -114,8 +122,14 @@ def read_run(campaign_dir, level_dir):
         "write_p95_ms": metric_number(write_duration, "p(95)"),
         "read_failure_rate": metric_number(read_failures, "value"),
         "write_failure_rate": metric_number(write_failures, "value"),
-        "read_dropped": int(metric_number(read_dropped, "count")),
-        "write_dropped": int(metric_number(write_dropped, "count")),
+        "read_dropped": max(
+            int(metric_number(read_dropped, "count")),
+            expected_read_count - read_count,
+        ),
+        "write_dropped": max(
+            int(metric_number(write_dropped, "count")),
+            expected_write_count - write_count,
+        ),
         "projection_p95_ms": metric_number(projection, "p(95)"),
         "exit_code": exit_code,
         "consistency_ok": consistency_ok,
