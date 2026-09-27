@@ -27,7 +27,7 @@ def parse_args():
     parser.add_argument(
         "results_dir",
         nargs="?",
-        default=Path(__file__).resolve().parent / "results-capacity",
+        default=None,
         type=Path,
     )
     return parser.parse_args()
@@ -282,12 +282,25 @@ def write_formal_rates(path, runs):
 
 def main():
     args = parse_args()
-    results_dir = args.results_dir.resolve()
-    results_dir.mkdir(parents=True, exist_ok=True)
+    if args.results_dir is None:
+        results_base = Path(__file__).resolve().parent / "results-capacity"
+        latest_study_file = results_base / ".latest-study"
+        if not latest_study_file.exists():
+            raise SystemExit("no study selected: run discovery or provide a study directory")
+        study_id = latest_study_file.read_text(encoding="utf-8").strip()
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", study_id):
+            raise SystemExit(f"invalid study ID in {latest_study_file}")
+        results_dir = (results_base / study_id).resolve()
+    else:
+        results_dir = args.results_dir.resolve()
+    if not results_dir.is_dir():
+        raise SystemExit(f"study directory does not exist: {results_dir}")
 
     runs = []
     resources = []
-    for campaign_dir in sorted(results_dir.iterdir()):
+    raw_results_dir = results_dir / "raw"
+    campaign_root = raw_results_dir if raw_results_dir.is_dir() else results_dir
+    for campaign_dir in sorted(campaign_root.iterdir()):
         if not campaign_dir.is_dir() or not (campaign_dir / "campaign.env").exists():
             continue
         for level_dir in sorted(campaign_dir.glob("rate-*")):

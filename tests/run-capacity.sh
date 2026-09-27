@@ -17,6 +17,7 @@ TEST_DURATION="${TEST_DURATION:-2m}"
 PROJECTION_TIMEOUT_MS="${PROJECTION_TIMEOUT_MS:-5000}"
 CONSISTENCY_TIMEOUT_SECONDS="${CONSISTENCY_TIMEOUT_SECONDS:-300}"
 RUN_LABEL="${RUN_LABEL:-manual}"
+RESULTS_ROOT="${RESULTS_ROOT:-}"
 RESET=true
 SKIP_FIXTURE=false
 MONITOR_PIDS=()
@@ -42,6 +43,7 @@ Variáveis:
   PROJECTION_TIMEOUT_MS=5000
   CONSISTENCY_TIMEOUT_SECONDS=300
   RUN_LABEL=manual
+  RESULTS_ROOT=/caminho/para/o/estudo
 
 Exemplo:
   TRANSACTIONS_PER_ACCOUNT=100 RESOURCE_PROFILE=component \
@@ -121,7 +123,16 @@ esac
 
 readonly TIMESTAMP="$(date -u +'%Y%m%dT%H%M%SZ')"
 readonly SAFE_LABEL="${RUN_LABEL//[^a-zA-Z0-9_.-]/-}"
-readonly RESULT_DIR="${SCRIPT_DIR}/results-capacity/${TIMESTAMP}-${SCENARIO}-${TRANSACTIONS_PER_ACCOUNT}tpa-${RESOURCE_PROFILE}-${SAFE_LABEL}"
+if [[ -z "${RESULTS_ROOT}" ]]; then
+  RESULTS_ROOT="${SCRIPT_DIR}/results-capacity/${TIMESTAMP}-manual"
+fi
+readonly RESULTS_ROOT
+readonly RAW_RESULTS_DIR="${RESULTS_ROOT}/raw"
+readonly RESULT_DIR="${RAW_RESULTS_DIR}/${TIMESTAMP}-${SCENARIO}-${TRANSACTIONS_PER_ACCOUNT}tpa-${RESOURCE_PROFILE}-${SAFE_LABEL}"
+if [[ -e "${RESULT_DIR}" ]]; then
+  printf 'O diretório de resultados já existe e não será sobrescrito: %s\n' "${RESULT_DIR}" >&2
+  exit 1
+fi
 mkdir -p "${RESULT_DIR}"
 chmod 0777 "${RESULT_DIR}"
 

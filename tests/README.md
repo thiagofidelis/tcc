@@ -30,8 +30,9 @@ Volumes recomendados:
 ## Execução manual
 
 Cada execução limpa os volumes, sobe apenas o perfil solicitado, gera a massa,
-faz 30 segundos de aquecimento e mede por 2 minutos em cada taxa. Os resultados
-ficam em `tests/results-capacity/`.
+faz 30 segundos de aquecimento e mede por 2 minutos em cada taxa. Sem
+`RESULTS_ROOT`, uma execução manual cria automaticamente um estudo exclusivo em
+`tests/results-capacity/<timestamp>-manual/raw/`.
 
 ```bash
 ACCOUNT_COUNT=10000 TRANSACTIONS_PER_ACCOUNT=100 \
@@ -39,6 +40,17 @@ ACCOUNT_COUNT=10000 TRANSACTIONS_PER_ACCOUNT=100 \
 
 ACCOUNT_COUNT=10000 TRANSACTIONS_PER_ACCOUNT=100 \
   RESOURCE_PROFILE=component ./tests/run-capacity.sh polyglot
+```
+
+Para agrupar execuções manuais relacionadas no mesmo estudo, informe a mesma
+raiz explicitamente:
+
+```bash
+RESULTS_ROOT="$PWD/tests/results-capacity/minha-campanha" \
+  ./tests/run-capacity.sh relational
+
+RESULTS_ROOT="$PWD/tests/results-capacity/minha-campanha" \
+  ./tests/run-capacity.sh polyglot
 ```
 
 Para testar taxas específicas:
@@ -60,11 +72,39 @@ deve ser usada entre repetições formais.
 ./tests/run-capacity-study.sh formal
 ```
 
+O comando `formal` reutiliza automaticamente o estudo criado pelo último
+`discovery`. Também é possível selecionar um estudo explicitamente com
+`STUDY_ID=meu-estudo`.
+
 Ou execute as duas fases sequencialmente:
 
 ```bash
 ./tests/run-capacity-study.sh all
 ```
+
+Cada estudo possui esta estrutura e nunca lê resultados de outro estudo:
+
+```text
+tests/results-capacity/
+└── study-<timestamp>/
+    ├── study.env
+    ├── raw/
+    │   └── <execuções individuais>/
+    ├── CAPACITY-REPORT.md
+    ├── capacity-runs.csv
+    ├── capacity-aggregate.csv
+    ├── capacity-resources.csv
+    └── formal-rates.env
+```
+
+Os resultados em `raw/` não são sobrescritos. Reutilizar um `STUDY_ID` em
+uma nova descoberta ou repetir a fase formal no mesmo estudo é bloqueado para
+evitar mistura estatística. Apenas o arquivo interno que aponta para o estudo
+mais recente é atualizado.
+
+Os CSVs, o relatório Markdown e `formal-rates.env` são artefatos derivados:
+eles são regenerados conforme o estudo avança, sempre usando exclusivamente o
+conteúdo de `raw/` daquele estudo.
 
 A descoberta percorre as taxas configuradas e seleciona para a fase formal a
 menor taxa em que o Cenário A falha e o B passa. Caso esse ponto não exista,
@@ -86,7 +126,11 @@ disco, containers, pool do PostgreSQL, filas e consistência final.
 ## Consolidação estatística
 
 ```bash
-python3 tests/summarize-capacity.py tests/results-capacity
+# Consolida automaticamente o último estudo.
+python3 tests/summarize-capacity.py
+
+# Ou seleciona um estudo explicitamente.
+python3 tests/summarize-capacity.py tests/results-capacity/study-20260927T190000Z
 ```
 
 O comando gera dados por execução, agregados com média, mediana, desvio padrão
