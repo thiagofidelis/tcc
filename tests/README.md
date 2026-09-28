@@ -1,6 +1,8 @@
 # Estudo de capacidade
 
-A interpretação da campanha completa mais recente está documentada em
+A interpretação da campanha após a otimização do relay está documentada em
+[`RELAY-BATCH-CAPACITY-CONCLUSIONS.md`](RELAY-BATCH-CAPACITY-CONCLUSIONS.md).
+A campanha serial anterior permanece documentada em
 [`CAPACITY-STUDY-CONCLUSIONS.md`](CAPACITY-STUDY-CONCLUSIONS.md).
 
 Esta suíte compara o Cenário A (PostgreSQL relacional) com o Cenário B
@@ -110,10 +112,9 @@ eles são regenerados conforme o estudo avança, sempre usando exclusivamente o
 conteúdo de `raw/` daquele estudo.
 
 A descoberta percorre as taxas configuradas e seleciona para a fase formal a
-menor taxa em que o Cenário A falha e o B passa. Caso esse ponto não exista,
-seleciona a maior taxa em que ambos passam. A fase formal executa cinco
-repetições por cenário, histórico e perfil. Uma campanha completa pode levar
-várias horas.
+maior taxa em que ambos os cenários passam. A fase formal executa a quantidade
+configurada em `REPETITIONS` — cinco por padrão — por cenário, histórico e
+perfil. Uma campanha completa pode levar várias horas.
 
 Os perfis de recursos são:
 
