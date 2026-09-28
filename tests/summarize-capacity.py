@@ -261,7 +261,6 @@ def write_formal_rates(path, runs):
             and run["resource_profile"] == resource_profile
         ]
         rates = sorted({run["rate"] for run in relevant})
-        selected = None
         highest_shared_pass = None
         for rate in rates:
             relational = [
@@ -280,16 +279,12 @@ def write_formal_rates(path, runs):
             polyglot_passed = all(polyglot)
             if relational_passed and polyglot_passed:
                 highest_shared_pass = rate
-            if selected is None and not relational_passed and polyglot_passed:
-                selected = rate
 
-        if selected is None:
-            selected = highest_shared_pass
-        if selected is None:
+        if highest_shared_pass is None:
             continue
 
         variable = f"FORMAL_RATE_{history}_{resource_profile.upper()}"
-        lines.append(f"{variable}={selected}")
+        lines.append(f"{variable}={highest_shared_pass}")
 
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
