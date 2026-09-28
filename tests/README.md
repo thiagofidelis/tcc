@@ -1,5 +1,8 @@
 # Estudo de capacidade
 
+A interpretação da campanha completa mais recente está documentada em
+[`CAPACITY-STUDY-CONCLUSIONS.md`](CAPACITY-STUDY-CONCLUSIONS.md).
+
 Esta suíte compara o Cenário A (PostgreSQL relacional) com o Cenário B
 (CQRS poliglota) usando carga de chegada constante e proporção exata de 80% de
 leituras e 20% de escritas. O teste histórico baseado em VUs continua disponível
