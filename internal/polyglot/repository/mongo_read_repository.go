@@ -18,14 +18,21 @@ const recentTransactionsLimit = 100
 
 // MongoReadRepository maintains the account statement read model.
 type MongoReadRepository struct {
-	collection *mongo.Collection
+	collection accountStatementCollection
+}
+
+type accountStatementCollection interface {
+	UpdateOne(ctx context.Context, filter interface{}, update interface{}, opts ...*options.UpdateOptions) (*mongo.UpdateResult, error)
+	FindOne(ctx context.Context, filter interface{}, opts ...*options.FindOneOptions) *mongo.SingleResult
 }
 
 // NewMongoReadRepository creates a read repository backed by MongoDB.
 func NewMongoReadRepository(db *mongo.Database) *MongoReadRepository {
-	return &MongoReadRepository{
-		collection: db.Collection(accountStatementsCollection),
-	}
+	return newMongoReadRepository(db.Collection(accountStatementsCollection))
+}
+
+func newMongoReadRepository(collection accountStatementCollection) *MongoReadRepository {
+	return &MongoReadRepository{collection: collection}
 }
 
 // UpdateAccountStatement applies a transaction exactly once to an account.
@@ -96,8 +103,11 @@ func buildAccountStatementUpdate(transaction domain.Transaction, balanceDelta in
 		"$addToSet": bson.M{"processed_transaction_ids": transaction.ID},
 		"$push": bson.M{
 			"recent_transactions": bson.M{
-				"$each":  bson.A{transaction},
-				"$sort":  bson.M{"created_at": -1},
+				"$each": bson.A{transaction},
+				"$sort": bson.D{
+					{Key: "created_at", Value: -1},
+					{Key: "id", Value: -1},
+				},
 				"$slice": recentTransactionsLimit,
 			},
 		},

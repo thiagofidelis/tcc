@@ -8,9 +8,12 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 const (
+	outboxBatchSize  = 100
 	outboxExchange   = "transactions"
 	outboxRoutingKey = "transaction.created"
 
@@ -18,31 +21,100 @@ const (
 		SELECT id, payload
 		FROM outbox_events
 		WHERE published = FALSE
-		ORDER BY created_at ASC
-		LIMIT 100`
+		ORDER BY created_at ASC, id ASC
+		LIMIT $1`
 
-	markOutboxEventPublishedQuery = `
+	markOutboxEventsPublishedQuery = `
 		UPDATE outbox_events
 		SET published = TRUE, processed_at = CURRENT_TIMESTAMP
-		WHERE id = $1`
+		WHERE id = ANY($1::uuid[]) AND published = FALSE`
 )
+
+type outboxEvent struct {
+	id      string
+	payload []byte
+}
+
+type outboxStore interface {
+	loadPending(ctx context.Context, limit int) ([]outboxEvent, error)
+	markPublished(ctx context.Context, eventIDs []string) error
+}
+
+type postgresOutboxStore struct {
+	db *sql.DB
+}
+
+func (s postgresOutboxStore) loadPending(ctx context.Context, limit int) (_ []outboxEvent, err error) {
+	rows, err := s.db.QueryContext(ctx, selectPendingOutboxEventsQuery, limit)
+	if err != nil {
+		return nil, fmt.Errorf("query pending outbox events: %w", err)
+	}
+	defer func() {
+		if closeErr := rows.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close pending outbox event rows: %w", closeErr))
+		}
+	}()
+
+	events := make([]outboxEvent, 0, limit)
+	for rows.Next() {
+		var event outboxEvent
+		if scanErr := rows.Scan(&event.id, &event.payload); scanErr != nil {
+			return nil, fmt.Errorf("scan pending outbox event: %w", scanErr)
+		}
+		events = append(events, event)
+	}
+	if rowsErr := rows.Err(); rowsErr != nil {
+		return nil, fmt.Errorf("iterate pending outbox events: %w", rowsErr)
+	}
+
+	return events, nil
+}
+
+func (s postgresOutboxStore) markPublished(ctx context.Context, eventIDs []string) error {
+	if len(eventIDs) == 0 {
+		return nil
+	}
+
+	result, err := s.db.ExecContext(ctx, markOutboxEventsPublishedQuery, pq.Array(eventIDs))
+	if err != nil {
+		return fmt.Errorf("mark outbox events as published: %w", err)
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("count published outbox events: %w", err)
+	}
+	if rowsAffected != int64(len(eventIDs)) {
+		return fmt.Errorf(
+			"mark outbox events as published: updated %d of %d confirmed events",
+			rowsAffected,
+			len(eventIDs),
+		)
+	}
+
+	return nil
+}
 
 // RabbitMQPublisher describes the publisher dependency used by the relay.
 type RabbitMQPublisher interface {
-	Publish(ctx context.Context, exchange, routingKey string, payload []byte) error
+	PublishBatch(ctx context.Context, exchange, routingKey string, payloads [][]byte) ([]bool, error)
 }
 
 // OutboxRelay publishes pending outbox events and marks confirmed events as
 // processed.
 type OutboxRelay struct {
-	db        *sql.DB
+	store     outboxStore
 	publisher RabbitMQPublisher
 }
 
 // NewOutboxRelay creates an outbox relay with injected dependencies.
 func NewOutboxRelay(db *sql.DB, publisher RabbitMQPublisher) *OutboxRelay {
+	return newOutboxRelay(postgresOutboxStore{db: db}, publisher)
+}
+
+func newOutboxRelay(store outboxStore, publisher RabbitMQPublisher) *OutboxRelay {
 	return &OutboxRelay{
-		db:        db,
+		store:     store,
 		publisher: publisher,
 	}
 }
@@ -57,6 +129,10 @@ func (r *OutboxRelay) Start(ctx context.Context, wg *sync.WaitGroup, pollInterva
 		return
 	}
 
+	if err := r.drainPendingEvents(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		slog.ErrorContext(ctx, "failed to process outbox events", slog.Any("error", err))
+	}
+
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 
@@ -65,66 +141,61 @@ func (r *OutboxRelay) Start(ctx context.Context, wg *sync.WaitGroup, pollInterva
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := r.processPendingEvents(ctx); err != nil && !errors.Is(err, context.Canceled) {
+			if err := r.drainPendingEvents(ctx); err != nil && !errors.Is(err, context.Canceled) {
 				slog.ErrorContext(ctx, "failed to process outbox events", slog.Any("error", err))
 			}
 		}
 	}
 }
 
-func (r *OutboxRelay) processPendingEvents(ctx context.Context) (err error) {
-	rows, err := r.db.QueryContext(ctx, selectPendingOutboxEventsQuery)
+func (r *OutboxRelay) drainPendingEvents(ctx context.Context) error {
+	for {
+		processed, err := r.processPendingEvents(ctx)
+		if err != nil {
+			return err
+		}
+		if processed < outboxBatchSize {
+			return nil
+		}
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("drain pending outbox events: %w", err)
+		}
+	}
+}
+
+func (r *OutboxRelay) processPendingEvents(ctx context.Context) (int, error) {
+	events, err := r.store.loadPending(ctx, outboxBatchSize)
 	if err != nil {
-		return fmt.Errorf("query pending outbox events: %w", err)
+		return 0, err
 	}
-	defer func() {
-		if closeErr := rows.Close(); closeErr != nil {
-			wrappedCloseErr := fmt.Errorf("close pending outbox event rows: %w", closeErr)
-			if err == nil {
-				err = wrappedCloseErr
-				return
-			}
-			err = errors.Join(err, wrappedCloseErr)
-		}
-	}()
+	if len(events) == 0 {
+		return 0, nil
+	}
 
-	for rows.Next() {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return fmt.Errorf("process pending outbox events: %w", ctxErr)
-		}
+	payloads := make([][]byte, 0, len(events))
+	for _, event := range events {
+		payloads = append(payloads, event.payload)
+	}
 
-		var (
-			eventID string
-			payload []byte
+	confirmed, publishErr := r.publisher.PublishBatch(ctx, outboxExchange, outboxRoutingKey, payloads)
+	if len(confirmed) != len(events) {
+		return len(events), errors.Join(
+			publishErr,
+			fmt.Errorf("publish outbox batch: received %d confirmation results for %d events", len(confirmed), len(events)),
 		)
-		if scanErr := rows.Scan(&eventID, &payload); scanErr != nil {
-			slog.ErrorContext(ctx, "failed to scan outbox event", slog.Any("error", scanErr))
-			continue
-		}
+	}
 
-		if publishErr := r.publisher.Publish(ctx, outboxExchange, outboxRoutingKey, payload); publishErr != nil {
-			slog.ErrorContext(
-				ctx,
-				"failed to publish outbox event",
-				slog.String("event_id", eventID),
-				slog.Any("error", publishErr),
-			)
-			continue
-		}
-
-		if _, updateErr := r.db.ExecContext(ctx, markOutboxEventPublishedQuery, eventID); updateErr != nil {
-			slog.ErrorContext(
-				ctx,
-				"failed to mark outbox event as published",
-				slog.String("event_id", eventID),
-				slog.Any("error", updateErr),
-			)
+	confirmedEventIDs := make([]string, 0, len(events))
+	for index, wasConfirmed := range confirmed {
+		if wasConfirmed {
+			confirmedEventIDs = append(confirmedEventIDs, events[index].id)
 		}
 	}
 
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("iterate pending outbox events: %w", err)
+	markErr := r.store.markPublished(ctx, confirmedEventIDs)
+	if publishErr != nil {
+		publishErr = fmt.Errorf("publish outbox batch: %w", publishErr)
 	}
 
-	return nil
+	return len(events), errors.Join(publishErr, markErr)
 }

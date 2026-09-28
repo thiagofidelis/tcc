@@ -215,19 +215,35 @@ Uma formulação defensável para o trabalho é:
   API poliglota lê saldo e últimas transações já materializados. Essa diferença
   é intencional no experimento, mas deve ser descrita como parte do trade-off.
 
-## Próximo experimento recomendado
+## Delimitação de consistência do modelo de leitura
 
-O próximo passo deve otimizar o relay antes de aumentar novamente a carga:
+O modelo de leitura foi projetado para convergência idempotente e independente
+da ordem dos eventos `TransactionCreated`. O experimento não exige consistência
+causal durante a janela de propagação. Regras financeiras permanecem no modelo
+transacional, fonte de verdade do sistema.
+
+Essa delimitação permite publicar e confirmar lotes sem particionamento por
+conta. A equivalência final é verificada aplicando as mesmas transações em ordem
+original, inversa, aleatória, duplicada e concorrente; saldo, contagem e a lista
+determinística das 100 transações mais recentes devem convergir para o mesmo
+resultado.
+
+## Otimização implementada e próximo experimento
+
+A implementação do relay passou a:
 
 1. Processar continuamente enquanto houver backlog, usando o ticker somente
-   quando a outbox estiver vazia.
-2. Publicar lotes com confirmações assíncronas, mantendo a correlação entre
-   eventos e confirmações.
-3. Atualizar os eventos confirmados em lote.
-4. Reservar eventos com uma transação e `FOR UPDATE SKIP LOCKED`, permitindo
-   paralelizar relays com segurança.
-5. Repetir a descoberta em `750`, `1.000`, `1.250` e `1.500 req/s` e executar
-   pelo menos dez repetições na nova taxa formal.
+   quando a outbox estiver vazia ou ocorrer uma falha.
+2. Publicar cada lote inteiro antes de aguardar as confirmações, mantendo a
+   correlação entre mensagens, confirmações e retornos não roteáveis.
+3. Atualizar em uma única operação somente os eventos confirmados.
+4. Reutilizar o worker pool atual do consumer, sem impor ordenação por conta.
 
-Esse experimento mostrará se o gargalo pertence à arquitetura ou apenas à
-implementação serial do relay.
+O relay continua sendo uma única instância; paralelização horizontal com
+reservas e `FOR UPDATE SKIP LOCKED` permanece fora do escopo desta otimização.
+
+A próxima campanha deve repetir a descoberta em `750`, `1.000`, `1.250` e
+`1.500 req/s` e executar pelo menos dez repetições na nova taxa formal.
+
+Esse experimento mostrará se o gargalo observado pertencia à arquitetura ou à
+implementação serial anterior do relay.
