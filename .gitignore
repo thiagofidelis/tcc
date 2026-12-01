@@ -1,6 +1,8 @@
+.vscode
 .env
 bin/
 coverage.out
+docs/TCC-HANDOFF*.md
 tests/results/
 tests/results-old/
 tests/results-capacity/
