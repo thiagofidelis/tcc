@@ -1,5 +1,26 @@
 # Execução com Docker Compose
 
+## Condições de operação do experimento
+
+Esta configuração foi construída para benchmarks em uma máquina/rede de
+testes. As APIs não possuem autenticação e expõem `pprof`; as APIs de escrita
+também expõem `/debug/dbstats`. As portas HTTP são publicadas em `0.0.0.0` para
+permitir acesso por ferramentas de carga externas. As portas dos bancos e do
+RabbitMQ no host ficam restritas a `127.0.0.1`.
+
+Mantenha o host em uma rede controlada e restrinja as portas HTTP por firewall.
+Para acesso somente local, altere o endereço de publicação HTTP para
+`127.0.0.1` em sua configuração local. Não exponha essa configuração de
+benchmark diretamente à Internet.
+
+As credenciais `admin/password` são exemplos para desenvolvimento local. Use
+valores próprios no `.env` e não versione esse arquivo. Não há TLS configurado
+entre os componentes. Um ambiente de produção exige autenticação, autorização,
+segregação dos endpoints de diagnóstico e configuração própria de segurança.
+
+Os testes usam transações sintéticas. O projeto não implementa um ledger
+financeiro completo nem deve receber dados financeiros reais.
+
 Copie o arquivo de exemplo caso queira sobrescrever credenciais ou portas:
 
 ```bash

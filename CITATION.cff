@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "Ao utilizar este código ou os resultados experimentais, cite esta versão do software."
+type: software
+title: "TCC: persistência relacional versus CQRS poliglota"
+authors:
+  - family-names: "Silva"
+    given-names: "Thiago Fidelis"
+version: "1.0.0-tcc"
+date-released: "2026-12-01"
+license: MIT
+repository-code: "https://github.com/thiagofidelis/tcc"
+url: "https://github.com/thiagofidelis/tcc/releases/tag/v1.0.0-tcc"

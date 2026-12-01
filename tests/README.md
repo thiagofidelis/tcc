@@ -5,6 +5,11 @@ A interpretação da campanha após a otimização do relay está documentada em
 A campanha serial anterior permanece documentada em
 [`CAPACITY-STUDY-CONCLUSIONS.md`](CAPACITY-STUDY-CONCLUSIONS.md).
 
+Os dados selecionados dessas duas campanhas são distribuídos como anexos da
+release `v1.0.0-tcc`. Consulte
+[pacotes de evidências](../docs/BENCHMARK-ARTIFACTS.md) para download, verificação
+de integridade, ambiente registrado e procedimento de reprodução da análise.
+
 Esta suíte compara o Cenário A (PostgreSQL relacional) com o Cenário B
 (CQRS poliglota) usando carga de chegada constante e proporção exata de 80% de
 leituras e 20% de escritas. O teste histórico baseado em VUs continua disponível

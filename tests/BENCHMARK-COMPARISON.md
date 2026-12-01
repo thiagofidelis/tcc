@@ -79,6 +79,13 @@ adequada para o TCC é:
 
 ## Artefatos das campanhas
 
-- [Relacional](results/20260926T150357Z-relational/)
-- [Poliglota com índice](results/20260926T151005Z-polyglot/)
-- [Poliglota sem índice](results-old/20260926T144215Z-polyglot/)
+Os registros exploratórios originais permanecem locais e não fazem parte do
+clone público:
+
+- Relacional: `tests/results/20260926T150357Z-relational/`.
+- Poliglota com índice: `tests/results/20260926T151005Z-polyglot/`.
+- Poliglota sem índice: `tests/results-old/20260926T144215Z-polyglot/`.
+
+Para a evidência principal do TCC, use as campanhas de capacidade distribuídas
+nos [pacotes da release](../docs/BENCHMARK-ARTIFACTS.md), com metodologia de taxa
+de chegada constante e repetições formais.
